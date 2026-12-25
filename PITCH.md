@@ -30,7 +30,7 @@ Approval Desk is a one-page web app on top of this repository's real sales assis
 
 - Real: the assistant, its tools, the lead reader and the nine tests in this repository. The page calls the same `handle()` function the tests call.
 - Demo: the AI model is a stand-in that obeys every `ACTION:` line it sees. This is the worst case, so a real model that is tricked can do no more damage. The demo buttons write those lines for you.
-- Demo: the customer data is invented, and the manager inbox is in memory and has no sign-in.
+- Demo: the customer data is invented. The manager inbox is in memory, so a restart empties it, and the manager sign-in is a single random PIN printed in the terminal, not a real account system.
 
 ## Run it
 
@@ -38,4 +38,7 @@ Approval Desk is a one-page web app on top of this repository's real sales assis
 .\.venv\Scripts\python -m desk
 ```
 
-Then open http://127.0.0.1:8000. It uses only Python's standard library.
+- Customer page: http://127.0.0.1:8000 (chat, demo buttons, and the Contact-sales form).
+- Manager page: http://127.0.0.1:8000/manager, signed in with the PIN the terminal prints. The customer page has no Approve button, and the server refuses a decision without the PIN.
+
+It uses only Python's standard library. Desk tests: `.\.venv\Scripts\python -m pytest desk`.
