@@ -46,6 +46,8 @@ class Handler(BaseHTTPRequestHandler):
         data = self.read_json()
         if self.path == "/api/chat":
             desk.chat(str(data.get("message", "")), data.get("customer_id") or None)
+        elif self.path == "/api/decide":
+            desk.decide(int(data.get("id", 0)), bool(data.get("approve")))
         elif self.path == "/api/reset":
             desk.reset()
         else:

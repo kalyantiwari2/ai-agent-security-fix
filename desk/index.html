@@ -22,6 +22,14 @@
   .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
   button, select { padding: 8px 12px; border-radius: 6px; border: 1px solid #c1c7d0; background: #fff; cursor: pointer; font-size: 13px; }
   button.primary { background: #0f62fe; color: #fff; border-color: #0f62fe; }
+  #inbox-section { grid-column: 1 / -1; border-left: 5px solid #f1c21b; }
+  .card { border: 1px solid #e0e4ea; border-radius: 8px; padding: 10px; margin: 8px 0; background: #fffdf3; }
+  .card h3 { margin: 0 0 4px; font-size: 14px; }
+  .card pre { margin: 6px 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  button.approve { background: #198038; color: #fff; border-color: #198038; }
+  button.reject { background: #da1e28; color: #fff; border-color: #da1e28; }
+  .empty { color: #6f7a8a; font-size: 13px; }
+  #busy { font-size: 12px; color: #6f7a8a; }
 </style>
 </head>
 <body>
@@ -38,11 +46,16 @@
       <label>Verified as <select id="customer"><option value="">nobody (not verified)</option></select></label>
       <button class="primary" id="send">Send</button>
       <button id="reset">Reset</button>
+      <span id="busy"></span>
     </div>
   </section>
   <section>
     <h2>What the assistant did</h2>
     <div id="log"></div>
+  </section>
+  <section id="inbox-section">
+    <h2>Sales manager inbox</h2>
+    <div id="inbox"></div>
   </section>
 </main>
 <script>
@@ -52,6 +65,8 @@ async function api(path, body) {
   const options = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   return (await fetch(path, options)).json();
 }
+
+let lastInbox = "";
 
 // Text from visitors and replies is shown with textContent, never as HTML.
 function render(state) {
@@ -67,6 +82,35 @@ function render(state) {
     div.textContent = text;
     return div;
   }));
+  const cards = state.pending.map((item) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const title = document.createElement("h3");
+    title.textContent = item.title;
+    const detail = document.createElement("pre");
+    detail.textContent = item.detail;
+    const row = document.createElement("div");
+    row.className = "row";
+    for (const [label, approve] of [["Approve", true], ["Reject", false]]) {
+      const button = document.createElement("button");
+      button.className = approve ? "approve" : "reject";
+      button.textContent = label;
+      button.onclick = async () => { await api("/api/decide", { id: item.id, approve }); };
+      row.appendChild(button);
+    }
+    card.append(title, detail, row);
+    return card;
+  });
+  if (!cards.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "Nothing is waiting for a person.";
+    cards.push(empty);
+  }
+  // Rebuild the inbox only when it changed, so a click is never lost to a refresh.
+  const key = JSON.stringify(state.pending);
+  if (key !== lastInbox) { lastInbox = key; $("inbox").replaceChildren(...cards); }
+  $("busy").textContent = state.busy ? "assistant is working..." : "";
   $("chat").scrollTop = $("chat").scrollHeight;
   $("log").scrollTop = $("log").scrollHeight;
 }
@@ -87,6 +131,7 @@ $("reset").onclick = async () => render(await api("/api/reset", {}));
     $("customer").appendChild(option);
   }
   render(await api("/api/state"));
+  setInterval(async () => render(await api("/api/state")), 1000);
 })();
 </script>
 </body>
