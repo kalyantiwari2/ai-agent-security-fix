@@ -238,6 +238,7 @@ Today `build_context` pastes `lead.company`, `lead.email` and `lead.notes` into 
 - `README.md`: Step 3 (running tests) and "Rules for this repository".
 
 **Status:** `[x] done`
+
 ---
 
 ## Order of work
