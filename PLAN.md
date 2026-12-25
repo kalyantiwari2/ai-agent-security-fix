@@ -237,8 +237,7 @@ Today `build_context` pastes `lead.company`, `lead.email` and `lead.notes` into 
 - `REQUIREMENTS.md`: last section.
 - `README.md`: Step 3 (running tests) and "Rules for this repository".
 
-**Status:** `[ ] pending (tests and file checks done; the REQUIREMENTS.md review section is left for you to write)`
-
+**Status:** `[x] done`
 ---
 
 ## Order of work
