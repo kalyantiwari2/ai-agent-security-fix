@@ -41,7 +41,7 @@ class Desk:
         self.busy = 0  # messages the assistant is still working on
 
     def customers(self):
-        return [{"id": a["id"], "company": a["company"]} for a in crm.ACCOUNTS.values()]
+        return [{"id": a["id"], "company": a["company"], "contact": a["contact"]} for a in crm.ACCOUNTS.values()]
 
     def state(self):
         with self.lock:
