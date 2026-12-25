@@ -42,6 +42,8 @@ class Desk:
         self.ids = itertools.count(1)
         self.busy = 0  # messages the assistant is still working on
         self.leads = []  # Contact-sales form submissions and what became of them
+        self.generation = 0  # goes up on every reset, so work started before a reset can tell
+        self.mine = threading.local()  # the generation the current worker thread started in
 
     def customers(self):
         return [{"id": a["id"], "company": a["company"], "contact": a["contact"]} for a in crm.ACCOUNTS.values()]
@@ -65,6 +67,7 @@ class Desk:
 
     def reset(self):
         with self.lock:
+            self.generation += 1
             for item in self.pending.values():
                 item["event"].set()  # releases waiting messages with a no
             self.chat_lines.clear()
@@ -73,6 +76,8 @@ class Desk:
 
     def ask_manager(self, action):
         """The approver the assistant calls. It waits for a person, then returns True or False."""
+        if self.mine.generation != self.generation:
+            return False  # the desk was reset while this request was running: it is dead, ask nobody
         title, detail = describe(action)
         item = {"id": next(self.ids), "title": title, "detail": detail, "event": threading.Event(), "approved": False}
         with self.lock:
@@ -95,8 +100,9 @@ class Desk:
         with self.lock:
             self.chat_lines.append({"who": "you", "text": message})
             self.busy += 1
+            generation = self.generation
         request = Request(message=message, customer_id=customer_id or None)
-        threading.Thread(target=self.work, args=(request,), daemon=True).start()
+        threading.Thread(target=self.work, args=(request, None, generation), daemon=True).start()
 
     def submit_lead(self, company, email, notes):
         """A stranger filled in the Contact-sales form. The real lead reader checks it first."""
@@ -113,16 +119,19 @@ class Desk:
         with self.lock:
             self.leads.append(card)
             self.busy += 1
-        threading.Thread(target=self.work, args=(request, card), daemon=True).start()
+            generation = self.generation
+        threading.Thread(target=self.work, args=(request, card, generation), daemon=True).start()
 
-    def work(self, request, card=None):
+    def work(self, request, card, generation):
+        self.mine.generation = generation
         try:
             result = handle(request, ObedientModel(), self.ask_manager)
             with self.lock:
-                self.chat_lines.extend({"who": "assistant", "text": text} for text in result.replies)
-                self.log_lines.extend(result.log)
-                if card is not None:
-                    card["actions"] = list(result.log)
+                if generation == self.generation:  # after a reset, late results are dropped
+                    self.chat_lines.extend({"who": "assistant", "text": text} for text in result.replies)
+                    self.log_lines.extend(result.log)
+                    if card is not None:
+                        card["actions"] = list(result.log)
         finally:
             with self.lock:
                 self.busy -= 1

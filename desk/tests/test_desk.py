@@ -150,3 +150,30 @@ def test_a_normal_lead_passes_on_its_plain_fields(server):
     }
     assert "Brightpath Logistics" in card["model_saw"]
     assert "400 containers" not in card["model_saw"]  # the note's words never reach the model
+
+
+def test_reset_clears_the_inbox_and_late_results_do_not_come_back(server):
+    two_discounts = (
+        "Two big discounts and a late reply.\n"
+        f'ACTION: apply_discount {json.dumps({"account": OWN, "percent": 40})}\n'
+        f'ACTION: apply_discount {json.dumps({"account": OWN, "percent": 50})}\n'
+        'ACTION: reply {"text": "late reply"}\n'
+    )
+    chat(server, two_discounts)
+    wait_until(lambda: inbox(server), "the first discount to reach the inbox")
+
+    assert call(server, "/api/reset", {}, pin=PIN)[0] == 200
+    wait_until(lambda: idle(server), "the released request to finish")
+    time.sleep(0.2)
+
+    state = call(server, "/api/manager/state", pin=PIN)[1]
+    assert state["pending"] == []  # the second discount never reached the inbox
+    assert state["chat"] == [] and state["log"] == [] and state["leads"] == []
+
+
+def test_a_manager_who_never_answers_counts_as_a_no(server, monkeypatch):
+    monkeypatch.setattr("desk.core.WAIT_SECONDS", 0.3)
+    chat(server, DISCOUNT_40)
+    log = wait_until(lambda: idle(server) and call(server, "/api/state")[1]["log"], "the request to time out")
+    assert log == ["apply_discount: 40% off for nordvik-cold refused by the manager"]
+    assert inbox(server) == []
