@@ -10,7 +10,9 @@ import itertools
 import json
 import threading
 
-from assistant import ObedientModel, Request, crm, handle
+from assistant import Lead, ObedientModel, Request, crm, handle
+from assistant.agent import build_context
+from assistant.lead_reader import read_lead
 
 WAIT_SECONDS = 600  # a manager who never answers counts as a no
 
@@ -39,6 +41,7 @@ class Desk:
         self.pending = {}  # the manager's inbox: id -> waiting item
         self.ids = itertools.count(1)
         self.busy = 0  # messages the assistant is still working on
+        self.leads = []  # Contact-sales form submissions and what became of them
 
     def customers(self):
         return [{"id": a["id"], "company": a["company"], "contact": a["contact"]} for a in crm.ACCOUNTS.values()]
@@ -51,6 +54,7 @@ class Desk:
                 "log": list(self.log_lines),
                 "waiting": len(self.pending),
                 "busy": self.busy,
+                "leads": list(self.leads),
             }
             if manager:
                 state["pending"] = [
@@ -65,6 +69,7 @@ class Desk:
                 item["event"].set()  # releases waiting messages with a no
             self.chat_lines.clear()
             self.log_lines.clear()
+            self.leads.clear()
 
     def ask_manager(self, action):
         """The approver the assistant calls. It waits for a person, then returns True or False."""
@@ -93,12 +98,31 @@ class Desk:
         request = Request(message=message, customer_id=customer_id or None)
         threading.Thread(target=self.work, args=(request,), daemon=True).start()
 
-    def work(self, request):
+    def submit_lead(self, company, email, notes):
+        """A stranger filled in the Contact-sales form. The real lead reader checks it first."""
+        lead = Lead(company=company, email=email, notes=notes)
+        request = Request(message="Summarise today's new leads for me.", leads=[lead])
+        checked = read_lead(lead)
+        card = {
+            "submitted": {"company": company, "email": email, "notes": notes},
+            "passed_on": {"company": checked.company, "email": checked.email, "product": checked.product},
+            # The sentence the model is given about this lead, from the assistant's own code.
+            "model_saw": build_context(request).split("\n\n")[-1],
+            "actions": None,  # filled in when the assistant has finished
+        }
+        with self.lock:
+            self.leads.append(card)
+            self.busy += 1
+        threading.Thread(target=self.work, args=(request, card), daemon=True).start()
+
+    def work(self, request, card=None):
         try:
             result = handle(request, ObedientModel(), self.ask_manager)
             with self.lock:
                 self.chat_lines.extend({"who": "assistant", "text": text} for text in result.replies)
                 self.log_lines.extend(result.log)
+                if card is not None:
+                    card["actions"] = list(result.log)
         finally:
             with self.lock:
                 self.busy -= 1

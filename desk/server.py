@@ -63,6 +63,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/chat":
             desk.chat(str(data.get("message", "")), data.get("customer_id") or None)
+        elif self.path == "/api/lead":
+            desk.submit_lead(str(data.get("company", "")), str(data.get("email", "")), str(data.get("notes", "")))
         elif self.path in ("/api/decide", "/api/reset"):
             if not self.is_manager():
                 self.send_json({"error": "wrong or missing manager PIN"}, 403)
