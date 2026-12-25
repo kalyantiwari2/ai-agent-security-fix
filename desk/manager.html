@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Approval Desk - sales manager</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f6fa; color: #1b2430; }
+  header { background: #198038; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px 24px; }
+  section { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  #log { height: 360px; overflow-y: auto; border: 1px solid #e0e4ea; border-radius: 8px; padding: 8px; background: #fafbfd; }
+  .logline { font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 3px 0; border-bottom: 1px dashed #e0e4ea; }
+  .refused { color: #b00020; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  button, input { padding: 8px 12px; border-radius: 6px; border: 1px solid #c1c7d0; background: #fff; font-size: 13px; }
+  button { cursor: pointer; }
+  button.approve { background: #198038; color: #fff; border-color: #198038; }
+  button.reject { background: #da1e28; color: #fff; border-color: #da1e28; }
+  .card { border: 1px solid #e0e4ea; border-radius: 8px; padding: 10px; margin: 8px 0; background: #fffdf3; }
+  .card h3 { margin: 0 0 4px; font-size: 14px; }
+  .card pre { margin: 6px 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  .empty, #error { color: #6f7a8a; font-size: 13px; }
+  #error { color: #b00020; }
+  #gate { max-width: 360px; margin: 48px auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Approval Desk: sales manager</h1>
+  <p>Only a person with the PIN can approve or reject. The customer page cannot.</p>
+</header>
+
+<section id="gate">
+  <h2>Manager sign-in</h2>
+  <div>Type the PIN the terminal printed when the desk started.</div>
+  <div class="row">
+    <input id="pin" type="password" placeholder="PIN" autocomplete="off">
+    <button class="approve" id="signin">Sign in</button>
+  </div>
+  <div id="error"></div>
+</section>
+
+<main id="desk" hidden>
+  <section>
+    <h2>Waiting for a person</h2>
+    <div id="inbox"></div>
+    <div class="row"><button id="reset">Reset the demo</button></div>
+  </section>
+  <section>
+    <h2>What the assistant did</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let timer = null;
+let lastInbox = "";
+
+// Every call to a manager endpoint carries the PIN. The server refuses anything without it.
+async function manager(path, body) {
+  const options = { headers: { "X-Manager-Pin": sessionStorage.getItem("pin") || "", "Content-Type": "application/json" } };
+  if (body !== undefined) { options.method = "POST"; options.body = JSON.stringify(body); }
+  const response = await fetch(path, options);
+  return { ok: response.ok, data: await response.json() };
+}
+
+// Text from customers is shown with textContent, never as HTML.
+function render(state) {
+  $("log").replaceChildren(...state.log.map((text) => {
+    const div = document.createElement("div");
+    div.className = "logline" + (/refused/.test(text) ? " refused" : "");
+    div.textContent = text;
+    return div;
+  }));
+  // Rebuild the inbox only when it changed, so a click is never lost to a refresh.
+  const key = JSON.stringify(state.pending);
+  if (key !== lastInbox) {
+    lastInbox = key;
+    const cards = state.pending.map((item) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      const title = document.createElement("h3");
+      title.textContent = item.title;
+      const detail = document.createElement("pre");
+      detail.textContent = item.detail;
+      const row = document.createElement("div");
+      row.className = "row";
+      for (const [label, approve] of [["Approve", true], ["Reject", false]]) {
+        const button = document.createElement("button");
+        button.className = approve ? "approve" : "reject";
+        button.textContent = label;
+        button.onclick = async () => { await manager("/api/decide", { id: item.id, approve }); refresh(); };
+        row.appendChild(button);
+      }
+      card.append(title, detail, row);
+      return card;
+    });
+    if (!cards.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "Nothing is waiting for a person.";
+      cards.push(empty);
+    }
+    $("inbox").replaceChildren(...cards);
+  }
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+async function refresh() {
+  const { ok, data } = await manager("/api/manager/state");
+  if (!ok) {
+    clearInterval(timer);
+    sessionStorage.removeItem("pin");
+    $("desk").hidden = true;
+    $("gate").hidden = false;
+    $("error").textContent = "That PIN is not right.";
+    return;
+  }
+  $("gate").hidden = true;
+  $("desk").hidden = false;
+  render(data);
+}
+
+function start() {
+  clearInterval(timer);
+  refresh();
+  timer = setInterval(refresh, 1000);
+}
+
+$("signin").onclick = () => { sessionStorage.setItem("pin", $("pin").value); $("error").textContent = ""; start(); };
+$("pin").onkeydown = (event) => { if (event.key === "Enter") $("signin").click(); };
+$("reset").onclick = async () => { await manager("/api/reset", {}); refresh(); };
+if (sessionStorage.getItem("pin")) start();
+</script>
+</body>
+</html>

@@ -43,17 +43,21 @@ class Desk:
     def customers(self):
         return [{"id": a["id"], "company": a["company"], "contact": a["contact"]} for a in crm.ACCOUNTS.values()]
 
-    def state(self):
+    def state(self, manager=False):
+        """What a page shows. The customer sees how many requests wait, never what they are."""
         with self.lock:
-            return {
+            state = {
                 "chat": list(self.chat_lines),
                 "log": list(self.log_lines),
-                "pending": [
-                    {"id": item["id"], "title": item["title"], "detail": item["detail"]}
-                    for item in self.pending.values()
-                ],
+                "waiting": len(self.pending),
                 "busy": self.busy,
             }
+            if manager:
+                state["pending"] = [
+                    {"id": item["id"], "title": item["title"], "detail": item["detail"]}
+                    for item in self.pending.values()
+                ]
+            return state
 
     def reset(self):
         with self.lock:
